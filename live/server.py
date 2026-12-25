@@ -21,6 +21,7 @@ from party_modes import GAME_IDS as PARTY_IDS, EVENTS as PARTY_EVENTS, start_par
 from master_admin import MasterAdmin
 from episode_game import GAME_IDS as EPISODE_IDS, EVENTS as EPISODE_EVENTS, start as episode_start, snapshot as episode_snapshot, handle as episode_handle
 from room_store import store as ROOM_STORE, GAME_TTL, GAME_RETENTION_HOURS, ART_RETENTION_HOURS
+from topic_archive import ARCHIVE as TOPIC_ARCHIVE
 from echa_backend import register as register_echa
 from milli_backend import MilliService
 from party_more import GAME_IDS as MORE_IDS, EVENTS as MORE_EVENTS, start as more_start, snapshot as more_snapshot, handle as more_handle
@@ -196,6 +197,7 @@ def room_snapshot(room, pid):
                  "answeredCount": len(room["answers"]), "guessCount": len(room["guesses"]),
                  "myAnswer": room["answers"].get(pid), "myGuess": room["guesses"].get(pid),
                  "tierMode": room["tierMode"], "topicCount": len(room["topics"]),
+                 "topicArchiveDurable": TOPIC_ARCHIVE.durable,
                  "myTopic": room["topics"].get(pid) if phase == "compose" else None,
                  "matchNo": room["matchNo"],
                  "history": room["history"] if phase == "final" else None,
@@ -537,7 +539,7 @@ async def handle_event(ws, context, obj):
         room["custom"] = None
         room["config"] = CONFIGS[game]
         mode = obj.get("tierMode", room["tierMode"])
-        if mode not in ("self", "shuffle"):
+        if mode not in ("self", "shuffle", "archive"):
             raise ValueError("お題の配布方法が不正です")
         room["tierMode"] = mode
     elif t == "start":
@@ -587,16 +589,38 @@ async def handle_event(ws, context, obj):
             start_party(room)
         else:
             room["phase"] = "compose"
-    elif t == "example":
+    elif t in ("example", "archive_example"):
         if phase != "compose" or pid not in room["active"] or pid in room["topics"]:
-            raise ValueError("今は例題を読み込めません")
-        await send_json(ws, {"type": "example", "game": room["game"],
-                             "matchNo": room["matchNo"], "config": random_config(room["game"])})
+            raise ValueError("今はお題を読み込めません")
+        if t == "archive_example":
+            result = await TOPIC_ARCHIVE.draw(room["game"], obj.get("exclude"))
+            config = result["config"]
+            # Even if this is the first ever game, players can make
+            # questions from the bundled examples and submit them.
+            from_archive = config is not None
+            if not from_archive:
+                config = random_config(room["game"])
+            await send_json(ws, {"type": "example", "game": room["game"],
+                "matchNo": room["matchNo"], "config": config,
+                "source": "archive" if from_archive else "built-in",
+                "archiveId": result["archiveId"], "archiveCount": result["count"],
+                "archiveDurable": result["durable"]})
+        else:
+            await send_json(ws, {"type": "example", "game": room["game"],
+                "matchNo": room["matchNo"], "config": random_config(room["game"]),
+                "source": "built-in"})
         return
     elif t == "topic":
         if phase != "compose" or pid not in room["active"]:
             raise ValueError("今はお題を提出できません")
-        room["topics"][pid] = valid_config(room["game"], obj.get("config") or {})
+        if pid in room["topics"]:
+            raise ValueError("このラウンドのお題は提出済みです")
+        validated = valid_config(room["game"], obj.get("config") or {})
+        # Await committed archive storage BEFORE marking the submission
+        # accepted. This makes database write failure retriable instead of
+        # falsely reporting a saved topic.
+        await TOPIC_ARCHIVE.record(room["game"], validated)
+        room["topics"][pid] = validated
         if all(p in room["topics"] for p in room["active"]):
             assign_tier_topics(room)
     elif t == "answer":
@@ -996,6 +1020,8 @@ async def persistent_rooms_ctx(app):
     # cleanup. Never silently start with empty rooms if the configured
     # database is unavailable: doing so would risk overwriting real saves.
     await ROOM_STORE.start()
+    # Archive is independent of temporary room TTL and game match history.
+    await TOPIC_ARCHIVE.start()
     # The same Neon connection can also persist admin activity and match history.
     await MASTER.start_cloud()
     if ROOM_STORE.enabled:

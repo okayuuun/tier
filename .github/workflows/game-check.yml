@@ -103,6 +103,14 @@ jobs:
         run: python live/test_room_restart_integration.py
       - name: Test full multiplayer WebSocket connection and resume
         run: python live/test_multiplayer_socket.py
+      - name: Test historical topics saved from multiplayer and random creation
+        run: python live/test_topic_archive_multiplayer.py
+      - name: Test archive lobby and editable prompt drawing in the client
+        run: node live/test_topic_archive_ui.js
+      - name: Test all stored topics survive separate database readers
+        env:
+          TEST_ROOM_DATABASE_URL: postgresql://postgres:testing_only@localhost:5432/nakami_test
+        run: python live/test_topic_archive_postgres.py
       - name: Test each player's favorite games before and during a lobby
         run: node live/test_game_favorites.js
       - name: Test master-only favorite user display and anonymous profile ID

@@ -252,6 +252,15 @@ if(obj.type==='example'){
    const d=getTopicDraft();
    if(obj.game==='tier'){d.title=obj.config.title;d.items=[...obj.config.items]}
    else d.qs=obj.config.qs.map(q=>({q:q.q,options:[...q.options]}));
+   if(obj.source==='archive'){
+     d.archiveId=obj.archiveId;
+     d.archiveNotice='✅ 過去のお題帳から読み込みました（'+obj.archiveCount+'件の記録）。自由に編集して提出できます。';
+   }else{
+     d.archiveId=null;
+     d.archiveNotice=obj.archiveCount===0?
+      '📖 お題帳がまだ空なので、最初は用意された例題を表示しています。提出すると次から使えます。':
+      '📖 用意された例題を読み込みました。自由に編集できます。';
+   }
    render();
  }
  return;
@@ -369,14 +378,25 @@ if(MORE_GAMES.includes(room.game)&&phase!=='lobby'){renderMore();return}
 if(PARTY_GAMES.includes(room.game)&&phase!=='lobby'){renderParty();return}
 if(phase==='lobby'){
   const choices=`${gameFilterBar()}<div class="cards" data-games-grid>${Object.entries(GAMES).filter(([k])=>!room.publicGames||room.publicGames.includes(k)).map(([k,g])=>`<div class="game-option" data-game-key="${k}"><button class="card ${room.game===k?'on':''}" ${owner?'':'disabled'} onclick="chooseGame('${k}')"><span>${g.icon}</span><strong>${g.title}</strong><small class="nk-players">${playerRange(k)}</small><small>${g.desc}</small></button><button type="button" class="rules-quick" onclick="openRules('${k}')">📖 遊び方を見る</button>${favoriteButton(k)}${favoritePeople(k)}</div>`).join('')}</div>`;
-  const modes=`<h3>お題の配布方法</h3><div class="modegrid"><button class="mode ${room.tierMode==='self'?'on':''}" ${owner?'':'disabled'} onclick="setTierMode('self')"><strong>✍️ 自分で作って、自分で答える</strong><small>参加者全員が自由にお題と5つの選択肢を考え、自分の作ったTier表に答える</small></button><button class="mode ${room.tierMode==='shuffle'?'on':''}" ${owner?'':'disabled'} onclick="setTierMode('shuffle')"><strong>🎲 みんなのお題をシャッフル</strong><small>全員が作ったお題を、必ず作成者以外の誰かにランダムで1つずつ配る</small></button></div><div class="notice">全員が各自のお題を作成するか、例題からランダム読み込みできます。${room.game==='tier'?'Tier表を1題':'5問のクイズセット'}を作成します。</div>`;
+  const modes=`<h3>お題の作り方・配布方法</h3><div class="modegrid"><button class="mode ${room.tierMode==='self'?'on':''}" ${owner?'':'disabled'} onclick="setTierMode('self')"><strong>✍️ 自分で作って、自分で答える</strong><small>全員が自由にお題と選択肢を考えて、自分で答える</small></button><button class="mode ${room.tierMode==='shuffle'?'on':''}" ${owner?'':'disabled'} onclick="setTierMode('shuffle')"><strong>🎲 みんなのお題をシャッフル</strong><small>今作ったお題を作成者以外に1つずつ配る</small></button><button class="mode ${room.tierMode==='archive'?'on':''}" ${owner?'':'disabled'} onclick="setTierMode('archive')"><strong>📚 過去のお題からランダム作成</strong><small>これまで全員が提出したお題帳から各自ランダムで引き、編集して新しい問題を作る</small></button></div><div class="notice">提出されたお題と選択肢は、次にみんなが使える共有お題帳に記録されます。名前・正解は記録しません。${room.topicArchiveDurable?'お題帳はクラウドへ保存されます。':'現在は一時保存モードのためサーバー再起動でお題帳が消えます。'} ${room.game==='tier'?'Tier表を1題':'5問のクイズセット'}を作ります。</div>`;
   const buttons=owner?`<div class="btns">${action('ゲーム開始 →','startGame()')}</div>`:`<div class="info">ルーム作成者がゲームを選んで開始するまでお待ちください。</div>`;
   app.innerHTML=panel('WAITING ROOM / ゲーム待機中','みんなが集まったらスタート',top+`<div class="kicker">参加メンバー (${room.players.length}人)</div><div class="playergrid">${players()}</div><h3>遊ぶゲーム</h3>${studioLobbyPanel()}${room.customMeta?`<div class="notice">現在は自作問題セットが選択されています。通常のゲームに戻す場合は下から別のゲームを選んでください。</div>`:''}${choices}${room.customMeta?'':WORD_GAMES.includes(room.game)?wordLobbyPanel():DRAW_GAMES.includes(room.game)?`<div class="info">🎨 ${esc(GAMES[room.game].desc)}<br>3人以上で、スマホやPCから絵を描けます。</div>`:(BOARD_PLUS_GAMES.includes(room.game)||BOARD_GAMES.includes(room.game)||PARTY_GAMES.includes(room.game)||MORE_GAMES.includes(room.game)||DRAW_GAMES.includes(room.game)||WORD_GAMES.includes(room.game)||ART_EXTRA_GAMES.includes(room.game)||DRAW_MIX_GAMES.includes(room.game)||EPISODE_GAMES.includes(room.game))?`<div class="info">✨ ${esc(GAMES[room.game].desc)}<br>各自のスマホから参加できます。通話しながら遊ぶのがおすすめです。</div>`:modes}${buttons}<p id="err" class="error" hidden></p>`);applyGameFilters();return;
 }
 if(phase==='compose'){
   const mine=room.players.find(p=>p.id===me)?.topicSubmitted;
   let box=mine?`<div class="resultbadge center">✅ あなたのお題を提出しました。ほかの人のお題がそろうまで待っています。</div>`:topicForm();
-  app.innerHTML=panel('STEP 1 / みんなでお題作り','自分の問題セットを作ろう',top+`<div class="info">${room.tierMode==='shuffle'?'🎲 シャッフル：あなたの問題セットがほかの人に配られます。':'✍️ 自作：あなたの問題セットに自分で答えます。'}<br>${room.game==='tier'?'Tier表を1題（5つの選択肢）':'5問分の質問と選択肢'}を自由に作成できます。例題はランダムに読み込んで編集することもできます。</div><div class="countbox">お題提出：${room.topicCount} / ${room.active.length}人</div>${box}<div class="playergrid">${players()}</div>${owner?action('未提出の人を除いて進める','send({type:"force"})','alt'):''}<p id="err" class="error" hidden></p>`);return;
+  const modeHelp=room.tierMode==='archive'?'📚 過去のお題帳からランダムで1つ配られます。引き直し・編集をしてから提出し、自分で答えます。':
+   room.tierMode==='shuffle'?'🎲 シャッフル：今作った問題セットがほかの人に配られます。':
+   '✍️ 自作：あなたの問題セットに自分で答えます。';
+  app.innerHTML=panel('STEP 1 / みんなでお題作り','自分の問題セットを作ろう',top+`<div class="info">${modeHelp}<br>${room.game==='tier'?'Tier表を1題（5つの選択肢）':'5問分の質問と選択肢'}を作成できます。</div><div class="countbox">お題提出：${room.topicCount} / ${room.active.length}人</div>${box}<div class="playergrid">${players()}</div>${owner?action('未提出の人を除いて進める','send({type:"force"})','alt'):''}<p id="err" class="error" hidden></p>`);
+  if(room.tierMode==='archive'&&!mine){
+   const key=room.code+':'+room.matchNo+':'+room.game;
+   if(archiveAutoRequested!==key){
+     archiveAutoRequested=key;
+     send({type:'archive_example'});
+   }
+  }
+  return;
 }
 if(phase==='answer'){let done=room.players.find(p=>p.id===me)?.answered;app.innerHTML=panel('SECRET / 答えはまだ秘密','自分の本当の答えを決めよう',top+`<div class="info">あなたに配られた問題セット： <strong>${esc(room.config.title)}</strong><br><strong>${room.answeredCount} / ${room.active.length}人</strong> が回答済み。まだ他の人には見えません。</div>${done?`<div class="resultbadge center">✅ あなたの正解を登録しました。全員の回答を待っています。</div>`:renderEditor('answer',null)}<div class="playergrid">${players()}</div>${owner?action('未回答の人を除いて進める','send({type:"force"})','alt'):''}<p id="err" class="error" hidden></p>`);return}
 if(phase==='guess'){let target=room.players.find(p=>p.id===room.targetId);let isTarget=room.targetId===me,already=room.players.find(p=>p.id===me)?.guessed,eligible=room.active.includes(me);app.innerHTML=panel(`ROUND ${room.roundIndex+1} / ${room.totalTargets}`,'この人の答えを当てよう！',top+`<div class="resultbadge center">今回の主役：<strong style="font-size:25px">${esc(target?.name||'')}</strong><br><span class="small">お題：${esc(room.config.title)}</span></div><p class="lead center">${isTarget?'あなたが主役です。みんながあなたの答えを予想しています！':'この人なら、どう並べる？どう答える？'}</p>${isTarget?'<div class="info center">回答が集まるまで待ってね。正解はまだ秘密！</div>':!eligible?'<div class="info">今回は観戦モードです。</div>':already?'<div class="info center">✅ 予想を提出しました。答え合わせを待っています。</div>':renderEditor('guess',room.targetId)}<div class="playergrid">${players()}</div>${owner?action('途中でも答え合わせする','send({type:"force"})','alt'):''}<p id="err" class="error" hidden></p>`);return}
@@ -398,11 +418,14 @@ if(phase==='final'){
 function chooseGame(g){if(!GAMES[g]||room.owner!==me)return;desiredGame=g;send({type:'configure',game:g})}
 function setTierMode(mode){if(room.owner!==me)return;send({type:'configure',game:room.game,tierMode:mode})}
 function startGame(){send({type:'start'})}
+let archiveAutoRequested='',lastArchiveDrawAt=0;
 function getTopicDraft(){
  const key=room.code+':'+room.matchNo+':'+room.game;
  if(!topicDraft||topicDraft.key!==key){
    const count={value:3,either:2,quiz:4}[room.game]||5;
-   topicDraft={key,title:'',items:['','','','',''],qs:Array.from({length:5},()=>({q:'',options:Array(count).fill('')}))};
+   topicDraft={key,title:'',items:['','','','',''],
+    qs:Array.from({length:5},()=>({q:'',options:Array(count).fill('')})),
+    archiveId:null,archiveNotice:''};
  }
  return topicDraft;
 }
@@ -410,13 +433,21 @@ function setTopicField(which,value){let d=getTopicDraft();if(which==='title')d.t
 function setQuestionField(i,which,j,value){let d=getTopicDraft();if(which==='q')d.qs[i].q=value;else d.qs[i].options[j]=value}
 function topicForm(){
  const d=getTopicDraft(),isTier=room.game==='tier';
- const saved=NKM.games().filter(x=>x.game===room.game).slice(0,20);const savedTools=saved.length?`<div class="notice">📚 保存した自作問題を使う：<select class="field" id="my-saved-pick" style="margin:8px 0">${saved.map((x,i)=>`<option value="${i}">${esc(x.title)}</option>`).join('')}</select>${action('この問題を読み込む','loadMySavedTopic()','alt')}</div>`:'';const random=`${savedTools}<div class="btns">${action('🎲 例題をランダムで読み込む','loadRandomExample()','gold')}${action('入力をリセット','clearTopic()','alt')}</div><p class="small">各ゲームに50個の例題があります。何度でも引き直せて、すべて編集できます。</p>`;
+ const saved=NKM.games().filter(x=>x.game===room.game).slice(0,20);const savedTools=saved.length?`<div class="notice">📚 保存した自作問題を使う：<select class="field" id="my-saved-pick" style="margin:8px 0">${saved.map((x,i)=>`<option value="${i}">${esc(x.title)}</option>`).join('')}</select>${action('この問題を読み込む','loadMySavedTopic()','alt')}</div>`:'';const random=`${savedTools}<div class="btns">${action('📚 みんなの過去のお題から引く','loadArchivedTopic()','gold')}${action('🎲 用意された例題を引く','loadRandomExample()','alt')}${action('入力をリセット','clearTopic()','alt')}</div>${d.archiveNotice?'<div class="notice">'+esc(d.archiveNotice)+'</div>':''}<p class="small">みんなが提出したお題は毎回共有お題帳に記録されます。お題帳を何度でも引き直し、編集してから提出できます。まだ記録がない場合は用意された例題を使います。</p>`;
  const form=isTier?`<label class="labeled" for="own-topic">お題（例：休日に一緒にしたいこと）</label><input id="own-topic" class="field" maxlength="90" value="${esc(d.title)}" placeholder="お題を入力" oninput="setTopicField('title',this.value)">${d.items.map((x,i)=>`<label class="labeled" for="own-item${i}">選択肢 ${i+1}</label><input class="field" id="own-item${i}" maxlength="40" value="${esc(x)}" placeholder="選択肢を入力" oninput="setTopicField(${i},this.value)">`).join('')}`:
  d.qs.map((q,i)=>`<div class="qedit"><div class="qnum">Q${i+1}</div><label class="labeled" for="prompt${i}">質問文</label><input id="prompt${i}" class="field" maxlength="120" value="${esc(q.q)}" placeholder="この人について何を聞く？" oninput="setQuestionField(${i},'q',0,this.value)"><div class="options-grid">${q.options.map((v,j)=>`<label class="edit-option">${'ABCD'[j]}<input class="field" maxlength="80" value="${esc(v)}" placeholder="選択肢${j+1}" oninput="setQuestionField(${i},'option',${j},this.value)"></label>`).join('')}</div></div>`).join('');
  return random+`<div class="composeform">${form}</div><div class="btns">${action('この問題セットを提出する →','submitTopic()')}</div><p class="small">内容を確認してから提出してください。提出後は自分の正解を決めるまで、ほかの人には公開されません。</p>`;
 }
 function loadMySavedTopic(){const saved=NKM.games().filter(x=>x.game===room.game).slice(0,20);const index=Number(document.getElementById('my-saved-pick')?.value||0);const g=saved[index];if(!g)return;const d=getTopicDraft();if(room.game==='tier'){d.title=g.title;d.items=[...g.config.items]}else{d.qs=g.config.qs.map(q=>({q:q.q,options:[...q.options]}))}render()}
 function loadRandomExample(){send({type:'example'})}
+function loadArchivedTopic(){
+ if(!room||room.phase!=='compose')return;
+ // Avoid rapid repeated requests and races overwriting a draft.
+ if(Date.now()-lastArchiveDrawAt<500)return;
+ lastArchiveDrawAt=Date.now();
+ const d=getTopicDraft();
+ send({type:'archive_example',exclude:d.archiveId})
+}
 function clearTopic(){topicDraft=null;render()}
 function submitTopic(){
  const d=getTopicDraft();let config;
